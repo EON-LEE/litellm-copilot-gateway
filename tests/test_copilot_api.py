@@ -45,6 +45,21 @@ class IdentityPatchTests(unittest.TestCase):
                     capi.patch_identity(self.server)
                 self.assertEqual(self.server.read_text(encoding="utf-8"), text)
 
+    def test_system_block_patch_applies_once_and_refuses_unknown_shapes(self):
+        original = "// head\n" + capi.SYSTEM_BLOCKS_ANCHOR + "// tail\n"
+        self.write(original)
+        self.assertTrue(capi.patch_system_blocks(self.server))
+        patched = self.server.read_text(encoding="utf-8")
+        self.assertIn('typeof block?.text !== "string"', patched)
+        self.assertFalse(capi.patch_system_blocks(self.server))
+        self.assertEqual(self.server.read_text(encoding="utf-8"), patched)
+        for text in ("// nothing\n", original + capi.SYSTEM_BLOCKS_ANCHOR):
+            with self.subTest(text=text[-40:]):
+                self.write(text)
+                with self.assertRaises(capi.CopilotApiError):
+                    capi.patch_system_blocks(self.server)
+                self.assertEqual(self.server.read_text(encoding="utf-8"), text)
+
     def test_cross_model_config_is_refused_without_changes(self):
         path = Path(self.temp.name) / "config.json"
         capi.check_identity_options(path)  # missing is fine
@@ -259,6 +274,9 @@ class InstalledBundleTests(unittest.TestCase):
             capi.patch_identity(server)
             self.assertIn(capi.MARKER, server.read_text(encoding="utf-8"))
             self.assertFalse(capi.patch_identity(server))
+            capi.patch_system_blocks(server)
+            self.assertIn(capi.SYSTEM_BLOCKS_MARKER, server.read_text(encoding="utf-8"))
+            self.assertFalse(capi.patch_system_blocks(server))
             self.assertTrue(capi.enforce_http_transport(Path(temp) / "config.json", config))
             self.assertRegex(capi.web_search_default(config), r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
             capi.check_token_env(copy)

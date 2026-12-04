@@ -43,6 +43,14 @@ PREFIX = '''\tconst anthropicBeta = c.req.header("anthropic-beta");
 \tlogger$9.debug("Anthropic Beta header:", anthropicBeta);
 '''
 SUFFIX = '\tif (compactType) logger$9.debug("Compact request type:", compactType);\n'
+SYSTEM_BLOCKS_MARKER = "// PATCHED (local): keep non-text system blocks"
+SYSTEM_BLOCKS_ANCHOR = '''\treturn content.flatMap((block) => {
+\t\tconst normalized = normalizeSystemStringForMerge(block.text);
+'''
+SYSTEM_BLOCKS_PATCHED = SYSTEM_BLOCKS_ANCHOR.replace(
+    "\t\tconst normalized",
+    '\t\tif (typeof block?.text !== "string") return [block]; ' + SYSTEM_BLOCKS_MARKER + "\n\t\tconst normalized",
+)
 
 
 class CopilotApiError(RuntimeError):
@@ -122,7 +130,25 @@ def patch_identity(server):
     matches = [anchor for anchor in anchors if source.count(anchor) == 1]
     if not unique_boundaries or MARKER in source or len(matches) != 1 or len(assignments) != 1:
         raise CopilotApiError("unexpected implicit model-substitution anchor; upstream may have changed")
-    updated = source.replace(matches[0], new)
+    _replace_bundle(server, source.replace(matches[0], new))
+    return True
+
+
+def patch_system_blocks(server):
+    """Pass non-text blocks (images, documents) of mid-conversation system messages through.
+
+    Upstream reads ``block.text.startsWith`` on every block and returns 500
+    "Cannot read properties of undefined (reading 'startsWith')" otherwise."""
+    source = server.read_text(encoding="utf-8")
+    if source.count(SYSTEM_BLOCKS_PATCHED) == 1 and source.count(SYSTEM_BLOCKS_ANCHOR) == 0:
+        return False
+    if source.count(SYSTEM_BLOCKS_ANCHOR) != 1 or SYSTEM_BLOCKS_MARKER in source:
+        raise CopilotApiError("unexpected system-message merge anchor; upstream may have changed")
+    _replace_bundle(server, source.replace(SYSTEM_BLOCKS_ANCHOR, SYSTEM_BLOCKS_PATCHED))
+    return True
+
+
+def _replace_bundle(server, updated):
     # Replace atomically so another startup cannot load a partly-written bundle.
     temporary = None
     try:
@@ -348,6 +374,7 @@ def prepare(home, port, environ=None):
     enforce_http_transport(path, config)
     check_token_env(package)
     patch_identity(server)
+    patch_system_blocks(server)
     return [node_executable(), str(entry), "start", "--port", str(port)]
 
 

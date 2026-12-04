@@ -169,6 +169,7 @@ $s | ConvertTo-Json -Depth 20 | Set-Content $f -Encoding utf8
 | 됐다 안 됐다 함 · 로그가 오류 없이 끊기고 서비스가 꺼져 있음 | 게이트웨이를 띄운 터미널/에이전트 세션이 닫히면서 job object가 함께 종료시킨 것. `ccgw autostart on`(2단계). `ccgw autostart`가 `off`면 이 원인이다. |
 | Code Mode host 없음 | 1단계의 Codex 0.167.1+ 수동 설치. |
 | Claude 401/연결 실패 | 3단계 재실행(마스터키 변경) 또는 claude 서비스 기동. |
+| Claude 500 `Cannot read properties of undefined (reading 'startsWith')` | 대화 중 system 메시지에 이미지 등 텍스트가 아닌 블록이 있을 때 copilot-api 2.6.15가 죽는 버그. 게이트웨이가 기동 시 번들을 패치한다. 업데이트 후 `ccgw stop capi; ccgw start --all`로 copilot-api를 다시 띄운다. |
 
 - autostart를 켜면 부팅·로그온 후 최대 5분 안에 자동 기동된다(바로 쓰려면 `ccgw start --all`). 켜지 않았다면 부팅 후 `ccgw start; ccgw start codex`를 한 번 실행해야 한다.
 - 되돌리기: `config.toml`의 `# >>> ccgw managed` 블록 삭제(또는 `config.toml.ccgw-backup` 복원), `settings.json.ccgw-backup` 복원.
@@ -191,7 +192,7 @@ Codex CLI/VS Code ─/v1/responses─▶ LiteLLM :4001 (Responses) ─┼─▶ 
 
 - 모든 서비스는 `127.0.0.1` 전용, LiteLLM은 마스터키 인증. 포트: `CCGW_PORT`/`CCGW_CODEX_PORT`/`CCGW_CAPI_PORT`.
 - **LiteLLM 패치는 메모리에서 적용**: 게이트웨이가 띄우는 LiteLLM 프로세스에서만 import 시점에 소스를 앵커 치환한다. site-packages를 수정하지 않으므로 업그레이드로 지워지지 않고, 앵커가 바뀌면 기동 자체를 거부한다.
-- **copilot-api는 전용 prefix에 2.6.15 고정 설치**(`<data>/copilot-api/2.6.15`). 전역 npm/`npx @latest`를 쓰지 않는다. 기동 전 번들의 암묵적 small-model 교체를 원자적으로 패치하고, `modelMappings`/`claudeAutoModel` 설정이 있으면 기동 거부.
+- **copilot-api는 전용 prefix에 2.6.15 고정 설치**(`<data>/copilot-api/2.6.15`). 전역 npm/`npx @latest`를 쓰지 않는다. 기동 전 번들의 암묵적 small-model 교체와 system 메시지의 비텍스트 블록(이미지 등) 처리 크래시를 원자적으로 패치하고, `modelMappings`/`claudeAutoModel` 설정이 있으면 기동 거부.
 - 프로세스 정지는 포트 소유 PID의 명령줄을 검증한 뒤 그 PID(와 동일 명령의 venv 런처 부모)에만 신호. 다른 프로세스는 거부하고 강제 종료하지 않는다.
 
 | 패치 | 대상 | 내용 |
