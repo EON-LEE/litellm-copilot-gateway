@@ -51,15 +51,20 @@ def catalog():
 class TempHome:
     """A throwaway CCGW_HOME with distinct test ports; returns loaded Settings."""
 
-    def __init__(self, **extra):
+    def __init__(self, default_excludes=False, **extra):
         self.temp = tempfile.TemporaryDirectory(prefix="ccgw-test-")
         self.path = Path(self.temp.name)
+        self.default_excludes = default_excludes
         self.environ = {"CCGW_HOME": str(self.path), "CCGW_PORT": "24000", "CCGW_CODEX_PORT": "24001",
                         "CCGW_CAPI_PORT": "24141", "GITHUB_COPILOT_TOKEN_DIR": str(self.path / "tok"), **extra}
 
     def settings(self):
-        from copilot_gateway.settings import Settings
-        return Settings.load(self.environ)
+        from unittest import mock
+        from copilot_gateway import settings as module
+        # Synthetic catalogs use real ids; keep the shipped exclusion list out unless asked.
+        defaults = module.DEFAULT_EXCLUDE_MODELS if self.default_excludes else frozenset()
+        with mock.patch.object(module, "DEFAULT_EXCLUDE_MODELS", defaults):
+            return module.Settings.load(self.environ)
 
     def cleanup(self):
         self.temp.cleanup()
