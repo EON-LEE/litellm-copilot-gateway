@@ -7,7 +7,7 @@ GITHUB_COPILOT_TOKEN_DIR and LITELLM_MASTER_KEY settings; the process
 environment wins for CCGW_* values and GITHUB_COPILOT_TOKEN_DIR.
 
 CCGW_EXCLUDE_MODELS lists Copilot ids to leave out of the gateway (e.g.
-models announced for retirement); CCGW_REFRESH_MINUTES is how often running
+models announced for retirement), on top of DEFAULT_EXCLUDE_MODELS; CCGW_REFRESH_MINUTES is how often running
 LiteLLM instances re-fetch the catalog (0 disables).
 """
 from __future__ import annotations
@@ -23,6 +23,12 @@ APP = "copilot-gateway"
 LEGACY_REPO = Path.home() / "litellm-copilot-gateway"
 DEFAULT_PORTS = {"CCGW_PORT": 4000, "CCGW_CODEX_PORT": 4001, "CCGW_CAPI_PORT": 4141}
 DEFAULT_REFRESH_MINUTES = 60.0
+# Older or redundant Copilot models hidden on every install; CCGW_EXCLUDE_MODELS adds to this.
+DEFAULT_EXCLUDE_MODELS = frozenset({
+    "claude-haiku-4.5", "claude-opus-4.8", "claude-opus-5",
+    "gpt-5.3-codex", "gpt-5.6-luna", "gpt-5.6-sol", "gpt-5.6-terra",
+    "mai-code-1.1-flash",
+})
 
 
 def data_dir(environ=None) -> Path:
@@ -105,7 +111,8 @@ class Settings:
                      else Path.home() / ".config" / "litellm" / "github_copilot")
         if not token_dir.is_absolute():
             raise SystemExit("ERROR: GITHUB_COPILOT_TOKEN_DIR must be an absolute path")
-        exclude = frozenset(item for item in re.split(r"[\s,]+", setting("CCGW_EXCLUDE_MODELS") or "") if item)
+        exclude = DEFAULT_EXCLUDE_MODELS | frozenset(
+            item for item in re.split(r"[\s,]+", setting("CCGW_EXCLUDE_MODELS") or "") if item)
         try:
             refresh_minutes = float(setting("CCGW_REFRESH_MINUTES") or DEFAULT_REFRESH_MINUTES)
         except ValueError:

@@ -8,6 +8,7 @@ from helpers import TempHome, catalog, model
 
 from copilot_gateway import catalog as cat
 from copilot_gateway import gateway
+from copilot_gateway import settings as settings_module
 
 CAPI = "http://127.0.0.1:24141"
 
@@ -213,10 +214,12 @@ class RefreshTests(unittest.TestCase):
             cat.fetch_catalog(self.settings.token_dir)
 
     def test_excluded_models_are_dropped_from_both_configs(self):
-        home = TempHome(CCGW_EXCLUDE_MODELS="claude-opus-5, gpt-6-astra")
+        home = TempHome(default_excludes=True, CCGW_EXCLUDE_MODELS="claude-opus-5, gpt-6-astra")
         self.addCleanup(home.cleanup)
         settings = home.settings()
-        self.assertEqual(settings.exclude_models, frozenset({"claude-opus-5", "gpt-6-astra"}))
+        self.assertEqual(settings.exclude_models,
+                         settings_module.DEFAULT_EXCLUDE_MODELS | {"claude-opus-5", "gpt-6-astra"})
+        self.assertIn("gpt-5.6-sol", settings.exclude_models)
         gateway.refresh(settings, catalog())
         claude = cat.parse_rendered(settings.claude_config.read_text(encoding="utf-8"))
         codex = cat.parse_rendered(settings.codex_config.read_text(encoding="utf-8"))
