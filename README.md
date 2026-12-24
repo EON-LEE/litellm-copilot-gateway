@@ -171,6 +171,7 @@ $s | ConvertTo-Json -Depth 20 | Set-Content $f -Encoding utf8
 | Code Mode host 없음 | 1단계의 Codex 0.167.1+ 수동 설치. |
 | Claude 401/연결 실패 | 3단계 재실행(마스터키 변경) 또는 claude 서비스 기동. |
 | Claude 500 `Cannot read properties of undefined (reading 'startsWith')` | 대화 중 system 메시지에 이미지 등 텍스트가 아닌 블록이 있을 때 copilot-api 2.6.15가 죽는 버그. 게이트웨이가 기동 시 번들을 패치한다. 업데이트 후 `ccgw stop capi; ccgw start --all`로 copilot-api를 다시 띄운다. |
+| Codex 413 `Payload Too Large` · `failed to parse request` | 스크린샷이 많이 쌓인 긴 Codex 대화가 Copilot의 요청 크기 제한(약 32MiB)을 넘은 것. 게이트웨이가 요청이 24MB를 넘으면 오래된 이미지부터 텍스트 안내로 바꿔 보낸다(`hooks.trim_images`, codex 로그에 `removed N oldest image(s)`). 업데이트 후 `ccgw restart codex`. |
 
 - autostart를 켜면 부팅·로그온 후 최대 5분 안에 자동 기동된다(바로 쓰려면 `ccgw start --all`). 켜지 않았다면 부팅 후 `ccgw start; ccgw start codex`를 한 번 실행해야 한다.
 - 되돌리기: `config.toml`의 `# >>> ccgw managed` 블록 삭제(또는 `config.toml.ccgw-backup` 복원), `settings.json.ccgw-backup` 복원.
