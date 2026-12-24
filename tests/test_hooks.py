@@ -1,7 +1,9 @@
 """Codex tool filter hook (offline)."""
 import asyncio
 import copy
+import json
 import unittest
+from unittest import mock
 
 import helpers
 
@@ -115,6 +117,48 @@ class ForeignFunctionIdTests(unittest.TestCase):
             " hooks._router_openai_responses('claude'), hooks._router_openai_responses('missing'))\n")
         self.assertEqual(result.returncode, 0, result.stderr[-2000:])
         self.assertIn("True False False False", result.stdout)
+
+
+class TrimImagesTests(unittest.TestCase):
+    @staticmethod
+    def image(tag):
+        return {"type": "input_image", "image_url": "data:image/jpeg;base64," + tag * 1000, "detail": "high"}
+
+    def request(self):
+        return {"model": "gpt", "instructions": "be brief", "input": [
+            {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "look"}, self.image("A")]},
+            {"type": "function_call_output", "call_id": "c1", "output": [self.image("B")]},
+            {"type": "function_call_output", "call_id": "c2", "output": "plain text"},
+            {"type": "function_call_output", "call_id": "c3", "output": [self.image("C")]},
+            {"type": "message", "role": "user", "content": [
+                {"type": "input_image", "image_url": "https://example.com/x.png"}]},
+        ]}
+
+    def test_oldest_inline_images_are_replaced_until_under_budget(self):
+        data = self.request()
+        budget = hooks._size({k: data[k] for k in ("input", "instructions")}) - 1500
+        self.assertEqual(hooks.trim_images(data, budget), 2)
+        note = {"type": "input_text", "text": hooks.IMAGE_PLACEHOLDER}
+        self.assertEqual(data["input"][0]["content"], [{"type": "input_text", "text": "look"}, note])
+        self.assertEqual(data["input"][1]["output"], [note])
+        self.assertEqual(data["input"][3]["output"], [self.image("C")])
+        self.assertEqual(data["input"][2]["output"], "plain text")
+        self.assertLessEqual(hooks._size({k: data[k] for k in ("input", "instructions")}), budget)
+
+    def test_requests_under_budget_or_without_inline_images_are_untouched(self):
+        data = self.request()
+        original = copy.deepcopy(data)
+        self.assertEqual(hooks.trim_images(data), 0)
+        self.assertEqual(data, original)
+        for value in (None, "text", []):
+            self.assertEqual(hooks.trim_images({"input": value}, 0), 0)
+
+    def test_hook_trims_oversized_requests(self):
+        hook = hooks.ToolFilter(lambda _: set(), lambda _: False)
+        data = self.request()
+        with mock.patch.object(hooks, "REQUEST_BUDGET", 100), mock.patch("builtins.print"):
+            asyncio.run(hook.async_pre_call_hook(None, None, data, "aresponses"))
+        self.assertNotIn("data:image", json.dumps(data))
 
 
 if __name__ == "__main__":

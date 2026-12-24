@@ -7,12 +7,22 @@ those tool entries for those models so the request reaches the upstream.
 
 OpenAI Responses rejects another provider's ``call_`` item ID, even though its
 ``call_id`` is valid. Omit only the optional item ID in that case.
+
+Copilot returns 413 "failed to parse request" for bodies above about 32 MiB.
+Long Codex threads with many screenshots in tool output exceed that before
+Codex compacts, so the oldest inline images are replaced by a text note until
+the request fits ``REQUEST_BUDGET``. Text is never removed.
 """
 from __future__ import annotations
+
+import json
 
 from litellm.integrations.custom_logger import CustomLogger
 
 TOOL_TYPES_KEY = "unsupported_tool_types"
+# Measured 2026-12-24: 33.5 MB accepted, 37.3 MB rejected; leave room for conversion overhead.
+REQUEST_BUDGET = 24_000_000
+IMAGE_PLACEHOLDER = "[image removed by gateway: request exceeded Copilot's size limit]"
 
 
 def _router_models(model):
@@ -78,6 +88,43 @@ def strip_tools(data, blocked):
     return removed
 
 
+def _size(value):
+    return len(json.dumps(value, ensure_ascii=False, default=str).encode("utf-8"))
+
+
+def _inline_images(items):
+    """(parts list, index) of each inline input image, oldest first."""
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        for key in ("output", "content"):
+            parts = item.get(key)
+            if not isinstance(parts, list):
+                continue
+            for index, part in enumerate(parts):
+                if (isinstance(part, dict) and part.get("type") == "input_image"
+                        and isinstance(part.get("image_url"), str) and part["image_url"].startswith("data:")):
+                    yield parts, index
+
+
+def trim_images(data, budget=None):
+    """Replace the oldest inline images until the request fits; return how many were replaced."""
+    budget = REQUEST_BUDGET if budget is None else budget
+    items = data.get("input")
+    if not isinstance(items, list):
+        return 0
+    size = _size({key: data.get(key) for key in ("input", "instructions", "tools")})
+    removed = 0
+    for parts, index in list(_inline_images(items)):
+        if size <= budget:
+            break
+        note = {"type": "input_text", "text": IMAGE_PLACEHOLDER}
+        size -= _size(parts[index]) - _size(note)
+        parts[index] = note
+        removed += 1
+    return removed
+
+
 class ToolFilter(CustomLogger):
     def __init__(self, lookup=_router_unsupported, openai_lookup=_router_openai_responses):
         super().__init__()
@@ -89,6 +136,10 @@ class ToolFilter(CustomLogger):
             strip_tools(data, self._lookup(data.get("model")))
             if call_type == "aresponses" and self._openai_lookup(data.get("model")):
                 strip_foreign_function_ids(data)
+            removed = trim_images(data)
+            if removed:
+                print(f"copilot_gateway: removed {removed} oldest image(s) to fit Copilot's request size limit",
+                      flush=True)
         return data
 
 
